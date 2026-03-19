@@ -37,6 +37,16 @@ python run.py
 
 **Note:** Use `@relative/path/to/image.jpg` to reference images.
 
+### Device Selection
+
+By default, the model loads on GPU if available. To force CPU-only mode:
+
+```bash
+python run.py --device cpu
+```
+
+Available options: `auto` (default), `cuda`, `cpu`.
+
 ## 🧪 Ultimate Side-by-Side Test
 
 Run one script that iterates model variants and prints:

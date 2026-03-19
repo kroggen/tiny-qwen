@@ -169,7 +169,9 @@ def generate_local_response(messages, model, processor, max_tokens=2048):
 
 
 @app.command()
-def main():
+def main(
+    device: str = typer.Option("auto", "--device", help="Device to load model on (auto, cuda, cpu)")
+):
     try:
         # clear terminal
         os.system("cls" if os.name == "nt" else "clear")
@@ -199,7 +201,7 @@ def main():
                     weights_path = snapshot_download(repo_id=hf_repo_id, cache_dir=".cache")
                     processor = Processor.from_pretrained(hf_repo_id)
                     model = Qwen3_5.from_pretrained(
-                        weights_path=weights_path, device_map="auto"
+                        weights_path=weights_path, device_map=device
                     )
                 model.eval()
                 model = torch.compile(model)

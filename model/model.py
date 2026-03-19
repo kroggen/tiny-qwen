@@ -82,6 +82,10 @@ class DeltaNetCache:
     def update_conv(self, layer_idx, state):
         self.conv_cache[layer_idx] = state
 
+    @property
+    def has_previous_state(self):
+        return any(c is not None for c in self.conv_cache)
+
 
 class InferenceCache:
     """Unified cache for both attention types."""
@@ -232,7 +236,7 @@ class GatedDeltaNet(nn.Module):
     def forward(self, x, cache=None, layer_idx=None):
         B, T, _ = x.shape
 
-        if cache is not None and T == 1:
+        if cache is not None and cache.has_previous_state and T == 1:
             return self._step(x, cache, layer_idx)
 
         # project + causal conv1d with SiLU
@@ -772,14 +776,42 @@ class Qwen3_5(nn.Module):
             )
 
         model = cls(config, vision_config=vision_config)
-        model = load_checkpoint_and_dispatch(
-            model,
-            checkpoint=str(model_path),
-            device_map=device_map,
-            no_split_module_classes=["Block", "VisionBlock"],
-            dtype=torch.bfloat16,
-            skip_keys=["mtp."],
-        )
+
+        # Handle CPU-only and explicit CUDA loading
+        # accelerate's load_checkpoint_and_dispatch only accepts:
+        # 'auto', 'balanced', 'balanced_low_0', 'sequential'
+        if device_map == "cpu":
+            # Load directly to CPU without accelerate dispatch
+            # Use float32 on CPU for better compatibility (BF16 on CPU can have dtype issues)
+            from safetensors.torch import load_file
+
+            model = model.to(dtype=torch.float32, device="cpu")
+            for file in sorted(model_path.glob("*.safetensors")):
+                state_dict = load_file(file, device="cpu")
+                # Convert bfloat16 weights to float32 for CPU
+                state_dict = {k: v.to(torch.float32) if v.dtype == torch.bfloat16 else v
+                              for k, v in state_dict.items()}
+                model.load_state_dict(state_dict, strict=False, assign=True)
+        elif device_map == "cuda":
+            # Use dict format for explicit CUDA
+            model = load_checkpoint_and_dispatch(
+                model,
+                checkpoint=str(model_path),
+                device_map={"": "cuda"},
+                no_split_module_classes=["Block", "VisionBlock"],
+                dtype=torch.bfloat16,
+                skip_keys=["mtp."],
+            )
+        else:
+            # Default: auto, balanced, balanced_low_0, sequential
+            model = load_checkpoint_and_dispatch(
+                model,
+                checkpoint=str(model_path),
+                device_map=device_map,
+                no_split_module_classes=["Block", "VisionBlock"],
+                dtype=torch.bfloat16,
+                skip_keys=["mtp."],
+            )
 
         return model
 
